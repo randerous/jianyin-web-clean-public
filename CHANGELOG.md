@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.0.46 - 2026-11-30
+
+- 一键导入歌单（`src/App.tsx`、`src/lib/api.ts`、`server.mjs`）：
+  - 新增单入口「导入歌单」，粘一个链接就导入。网易云支持歌单 ID `3778678`、
+    `music.163.com/#/playlist?id=…`、`music.163.com/playlist/…`、`163cn.tv` 短链与整段分享文案；
+    Bilibili 支持公开收藏夹 `media_id`、`favlist?fid=…` 链接与 `bili:123`。
+    `src/lib/api.ts:importPlaylistFromAnySource` 按输入形态分流，
+    `extractNeteasePlaylistId` 增加 `/playlist/(\d+)`，新增 `extractBiliFavMediaId`。
+  - 服务端新增 `GET /api/bili/playlist/:mediaId`（`server.mjs:importPublicBiliPlaylist`）：
+    用 `fav/folder/info` 校验公开性，`fav/resource/list` 拉条目，复用
+    `getBiliFavItems`（cookie 改为可选第三参）分页到 `media_count`，只保留 ≥60s 的完整曲目。
+    私有收藏夹返回 403 `bili_playlist_private` 并提示去「账号同步」登录。
+  - `GET /api/netease/playlist/:id` 现在先本地提取 ID，提不到再跟随跳转
+    （`resolveNeteasePlaylistId`，兼容 302 只给 `Location` 的情况），也接受 `?share=` 传整段分享文案；
+    全部提不到才回 400 `invalid_playlist_id`。
+  - `mapBiliResourceItem` 不再因缺 `cid` 丢弃条目：`ugc.first_cid` 缺失时 `cid` 留空，
+    播放时由 `/api/bili/song/:bvid` 解析；`id` 形如 `bili_BV…_auto`。
+  - `mapVerifiedPlaylist` 补回 `creatorNickname`（原公共歌单导入丢失作者名）。
+  - 导入弹层展示来源说明与示例链接，已导入结果显示「已导入：歌单名（N 首可播放）」；
+    未识别输入在弹层内直接报错，不再影响顶部在线状态。
+
+- UI 改为主流音乐 App 布局（`src/components/Nav.tsx`、`src/screens/HomeScreen.tsx`、
+  `src/screens/MineScreen.tsx`、`src/styles.css`、`src/App.tsx`）：
+  - 移动端导航从顶部胶囊分段条改为**底部 tab bar**（首页/搜索/我的，图标+文字，active 高亮），
+    迷你播放器与 tab bar 组成 `.bottom-dock`，播放器叠在 tab bar 之上。
+    页面底部留白按 `tab-bar + mini-player + safe-area` 计算，`pagination-bar`、`toast` 同步上移。
+    桌面端（>940px）隐藏 tab bar、保留左侧 `.rail`，`.bottom-dock` 退化为 `display: contents`。
+  - 首页删除「让每一次播放，都有一点仪式感。」hero 文案卡与胶囊式歌单行：
+    改为「今日推荐」横向封面卡 + 「推荐歌单」封面列表（首张宽卡带播放按钮），
+    顶部只留 kicker、标题、搜索与刷新两个图标；无推荐时显示「导入一个歌单开始听」召唤卡。
+  - 「我的」页改为身份栏 + 三个可点统计块（最近播放/下载/我喜欢）+ 4 列快捷入口宫格
+    + 分组列表；「导入网易云歌单」改名「导入歌单」。
+  - 测试同步：`tests/e2e/playback.e2e.ts:122` 改为断言「tab bar 贴底、迷你播放器叠在其上」，
+    `tests/e2e/library.e2e.ts:268` 改为量 `.mobile-tab-bar`，导入相关用例切换新按钮/弹层名。
+
+- 测试与发版：
+  - 新增 `tests/server.test.mjs` 三条：分享文案/短链/路径式网易云导入、无 Cookie 公开 B 站收藏夹导入、
+    私有收藏夹 403 提示。
+  - 新增 `tests/e2e/library.e2e.ts` 两条：B 站收藏夹链接一键导入、未识别输入内联报错。
+  - 版本号 1.0.46 / versionCode 47 / Windows Launcher RuntimeVersion 1.0.46。
+
 ## 1.0.45 - 2026-10-26
 
 - 服务端 TTL 缓存性能与容量修正（`server.mjs:55-122`、`server.mjs:164`、`server.mjs:176`）：

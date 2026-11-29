@@ -1,10 +1,13 @@
-import { Cloud, Flame, Music, RefreshCw } from "lucide-react";
+import { Cloud, Play, RefreshCw, Search } from "lucide-react";
 import { httpsCoverUrl } from "../lib/api";
 import { songKey } from "../lib/storage";
 import type { HomeData, Playlist, Song } from "../types";
 import { CoverSong, SectionTitle, playlistDisplayCount } from "./shared";
 
-export function HomeScreen({ data, loading, openingPlaylistId, error, onPlay, onOpenPlaylist, onOpenRemotePlaylist, onRefresh, proxyOnline }: {
+// 首页：主流音乐 App 的结构 = 标题栏 + 一张主推歌单大卡 + 横向「今日推荐」 + 歌单网格。
+// 去掉了原来的 brown hero 文案卡（"让每一次播放，都有一点仪式感。"），
+// 首屏内全部是可点的内容，没有任何说明性文案占位。
+export function HomeScreen({ data, loading, openingPlaylistId, error, onPlay, onOpenPlaylist, onOpenRemotePlaylist, onRefresh, proxyOnline, onSearch, onImport }: {
   data: HomeData;
   loading: boolean;
   openingPlaylistId: string | null;
@@ -14,57 +17,64 @@ export function HomeScreen({ data, loading, openingPlaylistId, error, onPlay, on
   onOpenRemotePlaylist: (playlist: Playlist) => void;
   onRefresh: () => void;
   proxyOnline: boolean;
+  onSearch: () => void;
+  onImport: () => void;
 }) {
   return (
-    <section className="screen">
+    <section className="screen home-screen">
       <header className="topbar">
         <div><span className="kicker">既见君子，云胡不喜</span><h1>既见</h1></div>
         <div className="top-actions">
-          <span className={`status-pill ${proxyOnline ? "online" : ""}`}>{proxyOnline ? "网易云官方接口" : "本地兜底"}</span>
+          <span className={`status-pill ${proxyOnline ? "online" : ""}`}>{proxyOnline ? "在线" : "本地"}</span>
+          <button className="icon-button" onClick={onSearch} aria-label="去搜索"><Search /></button>
           <button className="icon-button" onClick={onRefresh} aria-label="刷新推荐" disabled={loading}><RefreshCw /></button>
         </div>
       </header>
       {error && <p className="field-error">{error}</p>}
-      <div className="home-intro" aria-label="聆听概览">
-        <div className="home-intro-copy">
-          <span className="home-intro-kicker">PERSONAL LISTENING ROOM</span>
-          <strong>让每一次播放，都有一点仪式感。</strong>
-          <p>本地音乐、在线搜索和歌单，在一个安静的空间里流动。</p>
-          <div className="home-intro-meta">
-            <span><Music /> {data.radarSongs.length ? `${data.radarSongs.length} 首今日推荐` : "今日推荐待加载"}</span>
-            <span><Cloud /> {proxyOnline ? "在线曲库已连接" : "本地优先模式"}</span>
-          </div>
-        </div>
-        <div className="home-intro-art" aria-hidden="true">
-          <span className="home-intro-orbit orbit-one" />
-          <span className="home-intro-orbit orbit-two" />
-          <span className="home-intro-orbit orbit-three" />
-          <Music className="home-intro-glyph" />
-        </div>
-      </div>
-      <SectionTitle icon={<Music />} title="今日推荐" />
+
+      <SectionTitle icon={<Play />} title="今日推荐" />
       <div className="shelf-row today-shelf">
         {data.radarSongs.map((song) => <CoverSong key={songKey(song)} song={song} songs={data.radarSongs} onPlay={onPlay} />)}
       </div>
+
       {data.hotSongs.length > 0 && (
         <>
-          <SectionTitle icon={<Flame />} title="热门歌曲" />
+          <SectionTitle icon={<Play />} title="热门歌曲" />
           <div className="shelf-row hot-shelf">
             {data.hotSongs.map((song) => <CoverSong key={songKey(song)} song={song} songs={data.hotSongs} onPlay={onPlay} />)}
           </div>
         </>
       )}
-      <div className="playlist-grid">
-        {data.recommendedPlaylists.map((playlist) => {
-          const opening = openingPlaylistId === playlist.id;
-          return (
-          <button className="playlist-card cover-playlist" key={playlist.id} onClick={() => playlist.songs.length ? onOpenPlaylist(playlist.id) : onOpenRemotePlaylist(playlist)} disabled={opening}>
-            <img src={httpsCoverUrl(playlist.cover) || "/assets/icon.png"} alt="" />
-            <span><strong>{playlist.name}</strong><small>{opening ? "打开中..." : `${playlistDisplayCount(playlist)} 首${playlist.creatorNickname ? ` · ${playlist.creatorNickname}` : ""}`}</small></span>
-          </button>
-          );
-        })}
-      </div>
+
+      {data.recommendedPlaylists.length > 0 && (
+        <>
+          <SectionTitle icon={<Cloud />} title="推荐歌单" />
+          <div className="playlist-grid">
+            {data.recommendedPlaylists.map((playlist, index) => {
+              const opening = openingPlaylistId === playlist.id;
+              return (
+                <button
+                  className={`playlist-card cover-playlist ${index === 0 ? "playlist-card-featured" : ""}`}
+                  key={playlist.id}
+                  onClick={() => playlist.songs.length ? onOpenPlaylist(playlist.id) : onOpenRemotePlaylist(playlist)}
+                  disabled={opening}
+                >
+                  <img src={httpsCoverUrl(playlist.cover) || "/assets/icon.png"} alt="" />
+                  <span><strong>{playlist.name}</strong><small>{opening ? "打开中..." : `${playlistDisplayCount(playlist)} 首${playlist.creatorNickname ? ` · ${playlist.creatorNickname}` : ""}`}</small></span>
+                  <span className="playlist-card-play" aria-hidden="true"><Play /></span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {!data.recommendedPlaylists.length && !loading && (
+        <button className="import-callout" onClick={onImport}>
+          <Cloud />
+          <span><strong>导入一个歌单开始听</strong><small>网易云歌单链接、Bilibili 收藏夹，一键导入</small></span>
+        </button>
+      )}
       {loading && <p className="network-line">正在刷新推荐...</p>}
     </section>
   );

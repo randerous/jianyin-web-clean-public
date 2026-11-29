@@ -1332,8 +1332,8 @@ test("remote playlists persist across clean browser contexts", async ({ page, br
     await route.fulfill({ path: fullSongFile });
   });
   await page.getByRole("navigation").getByRole("button", { name: "我的" }).click();
-  await page.getByRole("button", { name: "导入网易云歌单" }).click();
-  const importDialog = page.getByRole("dialog", { name: "导入网易云歌单" });
+  await page.getByRole("button", { name: "导入歌单" }).click();
+  const importDialog = page.getByRole("dialog", { name: "导入歌单" });
   await importDialog.getByPlaceholder("歌单 ID 或分享链接").fill("3778678");
   await importDialog.getByRole("button", { name: "导入" }).click();
   await page.getByRole("dialog", { name: "跨浏览器远程歌单" }).getByRole("button", { name: "返回" }).click();

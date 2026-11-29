@@ -4690,3 +4690,441 @@ textarea:focus-visible {
     padding: clamp(10px, 3.5vw, 14px);
   }
 }
+/* ============================================================
+   v1.1 主流化布局：底部 tab bar + 迷你播放器叠在其上
+   ------------------------------------------------------------
+   - 移动端：底部一条 dock（迷你播放器在上、tab bar 在下），页面内容为它让出高度。
+   - 桌面端（>940px）：隐藏 tab bar，保留左侧 .rail，迷你播放器贴右下角。
+   - 结构：.bottom-dock > .now-playing + .tab-bar
+   ============================================================ */
+
+:root {
+  --tab-bar-height: 58px;
+  --dock-gap: 8px;
+}
+
+/* ---------- tab bar ---------- */
+.mobile-tab-bar {
+  display: none;
+}
+
+@media (max-width: 940px) {
+  .mobile-tab-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    min-height: var(--tab-bar-height);
+    padding: 5px 8px calc(5px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    backdrop-filter: blur(20px) saturate(1.2);
+    box-shadow: 0 -8px 24px rgba(45, 36, 28, 0.06);
+  }
+
+  .mobile-tab-bar .nav-button {
+    min-width: 0;
+    min-height: 46px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px 2px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 620;
+    letter-spacing: 0.01em;
+    color: color-mix(in srgb, var(--muted) 82%, var(--text));
+    transition: color 160ms ease, background 160ms ease;
+  }
+
+  .mobile-tab-bar .nav-button svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+    stroke-width: 1.9;
+  }
+
+  .mobile-tab-bar .nav-button.active {
+    background: color-mix(in srgb, var(--blue-soft) 62%, transparent);
+    color: var(--blue);
+    box-shadow: none;
+    font-weight: 720;
+  }
+
+  /* dock：播放器与 tab bar 组成底部一条，不再各自 fixed 到屏幕边角 */
+  .bottom-dock {
+    position: fixed;
+    z-index: 26;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    gap: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .bottom-dock .now-playing {
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    margin: 0 8px var(--dock-gap);
+    border-radius: 16px;
+    box-shadow: 0 14px 34px rgba(50, 32, 22, 0.16);
+  }
+
+  /* 页面底部留白 = dock 高度（播放器 + tab bar） */
+  .app-shell {
+    padding-bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom, 0px) + 10px);
+  }
+
+  .app-shell.has-mini-player {
+    padding-bottom: calc(var(--tab-bar-height) + var(--mini-player-height) + env(safe-area-inset-bottom, 0px) + 22px);
+  }
+
+  .workspace,
+  .app-shell.has-mini-player .workspace {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(var(--tab-bar-height) + var(--mini-player-height) + env(safe-area-inset-bottom, 0px) + 26px);
+  }
+
+  .app-shell:not(.has-mini-player) .workspace {
+    padding-bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom, 0px) + 26px);
+  }
+
+  .playlist-grid,
+  .playlist-list,
+  .search-screen.has-pagination {
+    padding-bottom: 4px;
+    scroll-padding-bottom: 0;
+  }
+
+  .search-screen .pagination-bar {
+    bottom: calc(var(--tab-bar-height) + var(--mini-player-height) + env(safe-area-inset-bottom, 0px) + 16px);
+  }
+
+  .search-screen:not(.has-pagination) .pagination-bar {
+    display: none;
+  }
+
+  .toast,
+  .app-shell.has-mini-player .toast {
+    bottom: calc(var(--tab-bar-height) + var(--mini-player-height) + env(safe-area-inset-bottom, 0px) + 18px);
+  }
+
+  .app-shell.has-search-pagination .toast,
+  .app-shell.has-mini-player.has-search-pagination .toast {
+    bottom: calc(var(--tab-bar-height) + var(--mini-player-height) + env(safe-area-inset-bottom, 0px) + 74px);
+  }
+
+  /* 顶部不再有导航条，原来的 .topbar 内边距直接给页面内容 */
+  .topbar {
+    margin-top: 0;
+    padding-top: 2px;
+  }
+
+  /* 旧版顶部导航与旧底部 nav 全部退场（Appl 现在用 .mobile-tab-bar） */
+  .mobile-top-nav {
+    display: none !important;
+  }
+
+  .mobile-nav {
+    display: none !important;
+  }
+}
+
+/* ---------- 桌面：dock 只放迷你播放器 ---------- */
+@media (min-width: 941px) {
+  .bottom-dock {
+    position: static;
+    display: contents;
+  }
+
+  .mobile-tab-bar {
+    display: none;
+  }
+}
+
+/* ============================================================
+   页面结构（首页 / 我的）：主流音乐 App 的信息密度
+   ============================================================ */
+
+/* 首页歌单卡：第一张做宽卡，其余两列入网格 */
+.playlist-card-featured {
+  grid-column: 1 / -1;
+  grid-template-columns: clamp(64px, 18vw, 88px) minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: clamp(84px, 22vw, 108px);
+  padding: clamp(10px, 3vw, 14px);
+}
+
+.playlist-card-featured img {
+  width: clamp(64px, 18vw, 88px);
+  height: clamp(64px, 18vw, 88px);
+  border-radius: 14px;
+}
+
+.playlist-card-play {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--blue) 12%, var(--panel));
+  color: var(--blue);
+}
+
+.playlist-card-play svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 无推荐位时的导入召唤 */
+.import-callout {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+  padding: clamp(14px, 4vw, 20px);
+  border: 1px dashed color-mix(in srgb, var(--blue) 34%, var(--line));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--blue-soft) 46%, var(--panel));
+  color: var(--text);
+  text-align: left;
+}
+
+.import-callout svg {
+  width: 26px;
+  height: 26px;
+  color: var(--blue);
+  flex: 0 0 auto;
+}
+
+.import-callout span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.import-callout strong {
+  font-size: 15px;
+}
+
+.import-callout small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* 「我的」身份栏 */
+.mine-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mine-identity {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 3vw, 14px);
+}
+
+.mine-avatar {
+  width: clamp(44px, 11vw, 54px);
+  height: clamp(44px, 11vw, 54px);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--panel-2);
+  box-shadow: 0 8px 20px rgba(48, 36, 26, 0.10);
+}
+
+.mine-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 三个可点统计块 */
+.quick-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 2.5vw, 12px);
+  margin-bottom: clamp(12px, 3vw, 18px);
+}
+
+.quick-stats button {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding: clamp(10px, 3vw, 14px) clamp(12px, 3.4vw, 16px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  color: var(--text);
+  text-align: left;
+  box-shadow: 0 6px 18px rgba(56, 44, 33, 0.05);
+}
+
+.quick-stats button strong {
+  font-size: clamp(19px, 5vw, 24px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.quick-stats button small {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.quick-stats button:disabled {
+  opacity: 0.55;
+}
+
+/* 快捷入口宫格：4 列，图标在上 */
+.action-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(8px, 2.5vw, 12px);
+  margin-bottom: clamp(16px, 4vw, 22px);
+}
+
+.action-grid button {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: clamp(10px, 3vw, 14px) 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  color: color-mix(in srgb, var(--text) 86%, var(--muted));
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(56, 44, 33, 0.05);
+}
+
+.action-grid button svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  color: var(--blue);
+  stroke-width: 1.9;
+}
+
+.action-grid button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .action-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .action-grid button {
+    padding: 10px 2px;
+    font-size: 11px;
+  }
+}
+
+/* 导入弹层内的说明块 */
+.import-form .import-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--blue-soft) 54%, var(--panel));
+}
+
+.import-hero-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--blue) 14%, var(--panel));
+  color: var(--blue);
+}
+
+.import-hero-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.import-form .import-hero span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.import-hero strong {
+  font-size: 14px;
+}
+
+.import-hero small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.import-preview {
+  margin: 0;
+  color: var(--green);
+  font-size: 12px;
+}
+
+.import-tips {
+  margin: 2px 0 0;
+  color: color-mix(in srgb, var(--muted) 88%, var(--text));
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+/* 首页歌单卡：封面 | 文案 | Play，同一行垂直居中（cell 版本） */
+.playlist-card:not(.playlist-card-featured) {
+  grid-template-columns: clamp(56px, 15vw, 64px) minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: clamp(76px, 20vw, 92px);
+  padding: 12px clamp(12px, 3vw, 16px);
+}
+
+.playlist-card:not(.playlist-card-featured) img {
+  width: clamp(56px, 15vw, 64px);
+  height: clamp(56px, 15vw, 64px);
+}
+
+/* Play 按钮两侧留出点击区，但不撑宽卡片 */
+.playlist-card-play {
+  flex: 0 0 auto;
+  margin-left: 4px;
+}
+
+/* 首页「今日推荐」卡片在窄屏稍微收窄，让 3 张能同时露出 */
+@media (max-width: 560px) {
+  .today-shelf .cover-card,
+  .hot-shelf .cover-card {
+    width: clamp(108px, 34vw, 132px);
+  }
+}

@@ -193,6 +193,14 @@ function cleanText(value, fallback = "") {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
+function safeDecodeURIComponent(value) {
+  try {
+    return decodeURIComponent(String(value ?? ""));
+  } catch {
+    return String(value ?? "");
+  }
+}
+
 // 网易云图片接口返回 http:// 链接，但域名本身支持 https；
 // Android WebView 以 https 加载页面且禁用混合内容，http 图会被整体拦截。
 function httpsPicUrl(value) {
@@ -1143,7 +1151,7 @@ function writeSharedState(state, baseRevision, writeId) {
 	    verifiedPlayable,
 	    durationMs,
 	    bvid,
-	    cid,
+	    cid: cid || undefined,
 	    br: null,
 	    level: "high",
 	    audioType: "dash",
@@ -1504,6 +1512,7 @@ function playableRejectReason(data) {
 	    coverPic: httpsPicUrl(playlist.coverImgUrl) || httpsPicUrl(songs[0]?.pic),
     songs,
     trackCount: playlistTrackCount(playlist, songs),
+    creatorNickname: cleanText(playlist.creator?.nickname, ""),
     source: "netease"
 	  };
 	}
@@ -1808,7 +1817,103 @@ function playableRejectReason(data) {
 	  return { loggedIn: false };
 	}
 
-	async function getBiliFavItems(mediaId, pageSize = 60) {
+	function extractNeteasePlaylistIdFromText(raw) {
+	  const text = cleanText(raw);
+	  if (!text) return "";
+	  return text.match(/[?&]id=(\d+)/)?.[1]
+	    ?? text.match(/\/playlist\/(\d+)/)?.[1]
+	    ?? text.match(/^\d+$/)?.[0]
+	    ?? "";
+	}
+
+	function extractBiliFavRefs(raw) {
+	  const text = cleanText(raw);
+	  if (!text) return {};
+	  const mediaId = text.match(/media_id[=:](\d+)/)?.[1] ?? text.match(/^bili[:：]\s*(\d+)$/)?.[1] ?? "";
+	  const fid = text.match(/[?&]fid=(\d+)/)?.[1] ?? "";
+	  const mid = text.match(/space\.bilibili\.com\/(\d+)/)?.[1]
+	    ?? text.match(/space\.bilibili\.com%2F(\d+)/)?.[1]
+	    ?? text.match(/[?&]mid=(\d+)/)?.[1]
+	    ?? "";
+	  return { mediaId, fid, mid };
+	}
+
+	// 网易云分享出来的 163cn.tv 短链只返回 302，歌单 ID 在跳转后的地址里；
+	// 页面型链接（歌单分享文案）则从最终 URL 或正文里取 id。
+	async function resolveNeteasePlaylistId(raw) {
+	  const direct = extractNeteasePlaylistIdFromText(raw);
+	  if (direct) return direct;
+	  const text = cleanText(raw);
+	  const link = text.match(/https?:\/\/[^\s"'<>]+/)?.[0] ?? (/\.tv\/|music\.163\.com/.test(text) ? text : "");
+	  if (!link) return "";
+	  const response = await withTimeout(fetchImpl(link, { redirect: "follow", headers: neteaseHeaders() }), 5_000, "netease playlist share link");
+	  const finalUrl = cleanText(response.url);
+	  const fromUrl = extractNeteasePlaylistIdFromText(finalUrl);
+	  if (fromUrl) return fromUrl;
+	  // 有些环境（代理、被拦截的短链）只给 Location 不给最终 URL。
+	  const location = cleanText(response.headers?.get?.("location"));
+	  const fromLocation = location ? extractNeteasePlaylistIdFromText(location) : "";
+	  if (fromLocation) return fromLocation;
+	  const body = await response.text().catch(() => "");
+	  return extractNeteasePlaylistIdFromText(body.slice(0, 200_000));
+	}
+
+	// B 站「收藏夹」链接有两种：带 media_id 的直接可用；
+	// space.bilibili.com/<mid>/favlist?fid=<fid> 只有 fid，需要用 UP 主收藏夹列表换算成 media_id。
+	async function resolveBiliMediaId(raw) {
+	  const refs = extractBiliFavRefs(raw);
+	  if (refs.mediaId) return refs.mediaId;
+	  if (!refs.fid) return "";
+	  const upMid = refs.mid || "";
+	  if (!upMid) return "";
+	  const url = new URL(BILI_FAV_FOLDER_URL);
+	  url.searchParams.set("up_mid", String(upMid));
+	  const body = await withTimeout(
+	    fetchJsonUrl(url.toString(), apiHeaders(biliAccountCookie)),
+	    BILI_UPSTREAM_TIMEOUT_MS,
+	    "bili favorite folders"
+	  );
+	  if (body.code !== 0) throw new Error(body.message || "Bili 收藏夹不可用");
+	  const folders = Array.isArray(body.data?.list) ? body.data.list : [];
+	  const matched = folders.find((folder) => String(folder?.fid ?? "") === refs.fid);
+	  return matched ? String(matched.id ?? "") : "";
+	}
+
+	async function importPublicBiliPlaylist(mediaId) {
+	  const url = new URL(BILI_FAV_INFO_URL);
+	  url.searchParams.set("media_id", String(mediaId));
+	  const infoBody = await withTimeout(
+	    fetchJsonUrl(url.toString(), apiHeaders(biliAccountCookie)),
+	    BILI_UPSTREAM_TIMEOUT_MS,
+	    "bili favorite folder info"
+	  );
+	  if (infoBody.code === -403 || infoBody.code === -404 || infoBody.code === 62002) {
+	    const error = new Error("这个 Bilibili 收藏夹不是公开的，请先在「账号同步」里登录后再导入");
+	    error.statusCode = 403;
+	    error.errorCode = "bili_playlist_private";
+	    throw error;
+	  }
+	  if (infoBody.code !== 0) throw new Error(infoBody.message || "Bili 收藏夹不可用");
+	  const info = infoBody.data ?? {};
+	  const items = await withTimeout(
+	    getBiliFavItems(mediaId, 60, biliAccountCookie),
+	    Math.max(BILI_UPSTREAM_TIMEOUT_MS * 4, 30_000),
+	    "bili favorite items"
+	  );
+	  const songs = items.map(mapBiliResourceItem).filter(Boolean);
+	  return {
+	    id: `bili_playlist_${String(mediaId)}`,
+	    name: cleanText(info.title, "Bili 收藏夹"),
+	    cover: cleanText(info.cover, songs[0]?.cover ?? ""),
+	    coverPic: cleanText(info.cover, songs[0]?.cover ?? ""),
+	    songs,
+	    source: "bili",
+	    trackCount: songs.length,
+	    creatorNickname: cleanText(info.upper?.name, "")
+	  };
+	}
+
+	async function getBiliFavItems(mediaId, pageSize = 60, cookie = biliAccountCookie) {
 	  const items = [];
 	  let page = 1;
 	  let expectedCount = 0;
@@ -1819,7 +1924,7 @@ function playableRejectReason(data) {
 	    url.searchParams.set("ps", String(pageSize));
 	    url.searchParams.set("order", "mtime");
 	    url.searchParams.set("type", "0");
-	    const body = await fetchJsonUrl(url.toString(), apiHeaders(biliAccountCookie));
+	    const body = await fetchJsonUrl(url.toString(), apiHeaders(cookie));
 	    if (body.code !== 0) throw new Error(body.message || "Bili favorite folder unavailable");
 	    const medias = Array.isArray(body.data?.medias) ? body.data.medias : [];
 	    const reportedCount = Number(body.data?.info?.media_count ?? body.data?.media_count ?? 0);
@@ -1833,14 +1938,17 @@ function playableRejectReason(data) {
 
 	function mapBiliResourceItem(item) {
 	  const bvid = cleanText(item?.bvid);
-	  const cid = Number(item?.cid ?? item?.page?.cid ?? item?.pages?.[0]?.cid ?? 0);
+	  // 收藏夹列表接口不直接返回 cid，只在 ugc.first_cid 里给首页分 P 的 cid；
+	  // 缺失时保留 cid=0，交给 /api/bili/song/:bvid 在播放时解析真实 cid。
+	  const cid = Number(item?.cid ?? item?.page?.cid ?? item?.pages?.[0]?.cid ?? item?.ugc?.first_cid ?? 0);
 	  const durationMs = Number(item?.duration ?? 0) * 1000;
-	  if (!bvid || !cid || durationMs <= MIN_FULL_SONG_MS) return null;
+	  if (!bvid || durationMs <= MIN_FULL_SONG_MS) return null;
+	  const streamQuery = cid > 0 ? `?cid=${encodeURIComponent(String(cid))}&quality=high` : "?quality=high";
 	  return {
-	    id: `bili_${bvid}_${cid}`,
+	    id: `bili_${bvid}_${cid || "auto"}`,
 	    name: stripHtml(item?.title) || "Bilibili 视频",
 	    artist: stripHtml(item?.upper?.name ?? item?.owner ?? "") || "Bilibili",
-	    url: `/api/bili/stream/${encodeURIComponent(bvid)}?cid=${encodeURIComponent(String(cid))}&quality=high`,
+	    url: `/api/bili/stream/${encodeURIComponent(bvid)}${streamQuery}`,
 	    pic: cleanText(item?.cover ?? item?.pic).replace(/^\/\//, "https://"),
 	    cover: cleanText(item?.cover ?? item?.pic).replace(/^\/\//, "https://"),
 	    source: "bili",
@@ -2236,9 +2344,29 @@ app.get("/api/netease/stream/:id", async (req, res) => {
 });
 
 app.get("/api/netease/playlist/:id", async (req, res) => {
-  const id = cleanText(req.params.id);
+  // 支持歌单 ID、music.163.com 分享链接、163cn.tv 短链与分享文案：
+  // 先本地提取 ID，提不到再跟随跳转从最终地址里取。
+  let id = extractNeteasePlaylistIdFromText(req.params.id);
+  let rawInput = "";
+  if (!id) {
+    rawInput = safeDecodeURIComponent(req.params.id);
+    try {
+      id = await resolveNeteasePlaylistId(rawInput);
+    } catch {
+      id = "";
+    }
+  }
+  // 分享短链无法直接作为路径段时，允许走 ?share= 传原文。
+  if (!id && req.query.share) {
+    rawInput = cleanText(String(req.query.share)).slice(0, 2_000);
+    try {
+      id = await resolveNeteasePlaylistId(rawInput);
+    } catch {
+      id = "";
+    }
+  }
   if (!/^\d+$/.test(id)) {
-    res.status(400).json({ error: "invalid_playlist_id", message: "请输入有效的网易云歌单 ID" });
+    res.status(400).json({ error: "invalid_playlist_id", message: "请输入有效的网易云歌单 ID 或分享链接" });
     return;
   }
 
@@ -2480,6 +2608,46 @@ app.get("/api/netease/playlist/:id", async (req, res) => {
 	    pipeUpstreamBody(upstream, res, "bili_stream_failed");
 	  } catch (error) {
 	    res.status(502).json({ error: "bili_stream_failed", message: errorMessage(error) });
+	  }
+	});
+
+	app.get("/api/bili/playlist/:mediaId", async (req, res) => {
+	  // 公开收藏夹不需要 Cookie：BILI_FAV_INFO_URL 与 BILI_FAV_RESOURCE_URL 匿名可读。
+	  let mediaId = cleanText(req.params.mediaId);
+	  if (!/^\d+$/.test(mediaId)) {
+	    const rawInput = safeDecodeURIComponent(req.params.mediaId);
+	    try {
+	      mediaId = await resolveBiliMediaId(rawInput);
+	    } catch (error) {
+	      res.status(502).json({ error: "bili_playlist_failed", message: errorMessage(error) });
+	      return;
+	    }
+	  }
+	  if (!mediaId && req.query.share) {
+	    try {
+	      mediaId = await resolveBiliMediaId(cleanText(String(req.query.share)).slice(0, 2_000));
+	    } catch (error) {
+	      res.status(502).json({ error: "bili_playlist_failed", message: errorMessage(error) });
+	      return;
+	    }
+	  }
+	  if (!/^\d+$/.test(mediaId)) {
+	    res.status(400).json({ error: "invalid_bili_playlist", message: "请输入 Bilibili 收藏夹链接（含 media_id）或 media_id" });
+	    return;
+	  }
+	  try {
+	    const playlist = await importPublicBiliPlaylist(mediaId);
+	    if (!playlist.songs.length) {
+	      res.status(404).json({ error: "bili_playlist_empty", message: "这个收藏夹里没有可完整播放的视频（只保留 1 分钟以上的视频）" });
+	      return;
+	    }
+	    res.json({ playlist });
+	  } catch (error) {
+	    const status = Number(error?.statusCode) || 502;
+	    res.status(status).json({
+	      error: cleanText(error?.errorCode, "bili_playlist_failed"),
+	      message: errorMessage(error)
+	    });
 	  }
 	});
 

@@ -277,7 +277,7 @@ test("update endpoint exposes only the fixed GitHub release metadata", async () 
     releaseCalls += 1;
     if (url === "https://api.github.com/repos/randerous/jianyin-web-clean-public/releases?per_page=100") {
       return new Response(JSON.stringify([
-        { tag_name: "v1.0.46", published_at: "2026-07-21T00:00:00Z", body: "Latest release" },
+        { tag_name: "v1.0.47", published_at: "2026-07-21T00:00:00Z", body: "Latest release" },
         { tag_name: "v1.0.32", published_at: "2026-07-20T00:00:00Z", body: "Current release" },
         { tag_name: "v1.0.29", published_at: "2026-07-18T00:00:00Z", body: "Older release" },
         { tag_name: "v1.0.28", published_at: "2026-07-17T00:00:00Z", body: "Older release" },
@@ -287,20 +287,20 @@ test("update endpoint exposes only the fixed GitHub release metadata", async () 
     }
     assert.equal(url, "https://api.github.com/repos/randerous/jianyin-web-clean-public/releases/latest");
     return new Response(JSON.stringify({
-      tag_name: "v1.0.46",
-      html_url: "https://github.com/randerous/jianyin-web-clean-public/releases/tag/v1.0.46",
+      tag_name: "v1.0.47",
+      html_url: "https://github.com/randerous/jianyin-web-clean-public/releases/tag/v1.0.47",
       published_at: "2026-07-21T00:00:00Z",
       body: "Latest release",
       assets: [
         {
           name: "app-release.apk",
-          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.46/app-release.apk",
+          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.47/app-release.apk",
           digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
           size: 123
         },
         {
           name: "jianyin-windows-launcher.exe",
-          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.46/jianyin-windows-launcher.exe",
+          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.47/jianyin-windows-launcher.exe",
           digest: "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
           size: 456
         },
@@ -317,16 +317,16 @@ test("update endpoint exposes only the fixed GitHub release metadata", async () 
   const first = await getJson(`${baseUrl}/api/update/latest`);
   const second = await getJson(`${baseUrl}/api/update/latest`);
   assert.equal(first.response.status, 200);
-  assert.equal(first.body.currentVersion, "1.0.45");
-  assert.equal(first.body.latestVersion, "1.0.46");
+  assert.equal(first.body.currentVersion, "1.0.46");
+  assert.equal(first.body.latestVersion, "1.0.47");
   assert.equal(first.body.available, true);
-  assert.deepEqual(first.body.releaseNotes.map((note) => note.tag), ["v1.0.46"]);
+  assert.deepEqual(first.body.releaseNotes.map((note) => note.tag), ["v1.0.47"]);
   assert.deepEqual(first.body.releaseNotes.map((note) => note.notes), ["Latest release"]);
   assert.equal(first.body.canApply, false);
   assert.equal(first.body.assets.apk.sha256, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
   assert.equal(first.body.assets.apk.size, 123);
   assert.equal(first.body.assets.windowsLauncher.sha256, "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789");
-  assert.equal(second.body.tag, "v1.0.46");
+  assert.equal(second.body.tag, "v1.0.47");
   assert.equal(releaseCalls, 2);
 });
 
@@ -348,12 +348,12 @@ test("packaged Windows server advertises update apply without a git checkout", a
   const fetchImpl = async (url) => {
     if (url.endsWith("/releases/latest")) {
       return new Response(JSON.stringify({
-        tag_name: "v1.0.46",
+        tag_name: "v1.0.47",
         published_at: "2026-07-21T00:00:00Z",
         body: "Windows launcher update",
         assets: [{
           name: "jianyin-windows-launcher.exe",
-          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.46/jianyin-windows-launcher.exe",
+          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.47/jianyin-windows-launcher.exe",
           digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
           size: 123
         }]
@@ -1808,6 +1808,96 @@ test("netease playlist detail falls back to track_all when detail is slow", asyn
     if (oldTimeout === undefined) delete process.env.JIANYIN_PLAYLIST_TIMEOUT_MS;
     else process.env.JIANYIN_PLAYLIST_TIMEOUT_MS = oldTimeout;
   }
+});
+
+test("netease playlist import accepts share text and short links", async () => {
+  const requested = [];
+  const neteaseClient = {
+    playlist_detail: async () => ({ body: { playlist: { id: 7788, name: "分享歌单", coverImgUrl: "/share.jpg", trackCount: 2, creator: { nickname: "阿茂" }, tracks: [{ id: 1, name: "分享曲一", ar: [{ name: "歌手甲" }], al: { picUrl: "/one.jpg" }, dt: 65000 }, { id: 2, name: "分享曲二", ar: [{ name: "歌手乙" }], al: { picUrl: "/two.jpg" }, dt: 70000 }] } } }),
+    playlist_track_all: async () => ({ body: { songs: [] } }),
+    personalized: async () => ({ body: { result: [] } })
+  };
+  const fetchImpl = async (url) => {
+    requested.push(String(url));
+    if (String(url).includes("163cn.tv")) {
+      return new Response("", { status: 302, headers: { location: "https://music.163.com/m/playlist?id=7788" } });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  const baseUrl = await startTestServer({ neteaseClient, fetchImpl });
+
+  const shareQuery = await getJson(`${baseUrl}/api/netease/playlist/${encodeURIComponent("~")}?share=${encodeURIComponent("分享歌单 分享给你 https://163cn.tv/abc123 复制这段文字")}`);
+  assert.equal(shareQuery.response.status, 200);
+  assert.equal(shareQuery.body.playlist.name, "分享歌单");
+  assert.equal(shareQuery.body.playlist.creatorNickname, "阿茂");
+  assert.equal(shareQuery.body.playlist.trackCount, 2);
+  assert.ok(requested.some((url) => url.includes("163cn.tv")));
+
+  const pathForm = await getJson(`${baseUrl}/api/netease/playlist/${encodeURIComponent("https://music.163.com/playlist/7788/")}`);
+  assert.equal(pathForm.response.status, 200);
+  assert.equal(pathForm.body.playlist.id, "netease_playlist_7788");
+
+  const invalid = await getJson(`${baseUrl}/api/netease/playlist/${encodeURIComponent("~")}?share=${encodeURIComponent("完全没有歌单的分享文案")}`);
+  assert.equal(invalid.response.status, 400);
+  assert.equal(invalid.body.error, "invalid_playlist_id");
+});
+
+test("public bili favorite folder imports without cookie", async () => {
+  const requests = [];
+  const json = (body) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  const fetchImpl = async (url, init) => {
+    const parsed = new URL(url);
+    requests.push({ path: parsed.pathname, cookie: init?.headers?.Cookie ?? "" });
+    if (parsed.pathname === "/x/v3/fav/folder/info") {
+      return json({ code: 0, data: { id: Number(parsed.searchParams.get("media_id")), title: "公开收藏夹", cover: "/fav.jpg", coverPic: "/fav.jpg", media_count: 3, upper: { name: "UP主" } } });
+    }
+    if (parsed.pathname === "/x/v3/fav/resource/list") {
+      return json({
+        code: 0,
+        data: {
+          info: { media_count: 3 },
+          medias: [
+            { bvid: "BVpublic1", title: "公开一", cover: "/c1.jpg", upper: { name: "UP主" }, duration: 200, ugc: { first_cid: 28124450003 } },
+            { bvid: "BVpublic2", title: "公开二", cover: "/c2.jpg", upper: { name: "UP主" }, duration: 30 },
+            { bvid: "BVpublic3", title: "公开三", cover: "/c3.jpg", upper: { name: "UP主" }, duration: 120 }
+          ],
+          has_more: false
+        }
+      });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  const baseUrl = await startTestServer({ neteaseClient: {}, fetchImpl });
+
+  const imported = await getJson(`${baseUrl}/api/bili/playlist/3497634532`);
+  assert.equal(imported.response.status, 200);
+  assert.equal(imported.body.playlist.id, "bili_playlist_3497634532");
+  assert.equal(imported.body.playlist.name, "公开收藏夹");
+  assert.equal(imported.body.playlist.source, "bili");
+  assert.equal(imported.body.playlist.creatorNickname, "UP主");
+  assert.deepEqual(imported.body.playlist.songs.map((item) => item.bvid), ["BVpublic1", "BVpublic3"]);
+  assert.deepEqual(imported.body.playlist.songs.map((item) => item.cid), [28124450003, 0]);
+  assert.equal(imported.body.playlist.trackCount, 2);
+  assert.ok(requests.every((entry) => entry.cookie === ""));
+
+  const invalid = await getJson(`${baseUrl}/api/bili/playlist/${encodeURIComponent("~")}?share=${encodeURIComponent("这是一段没有收藏夹的分享")}`);
+  assert.equal(invalid.response.status, 400);
+  assert.equal(invalid.body.error, "invalid_bili_playlist");
+});
+
+test("private bili favorite folder reports a login hint", async () => {
+  const json = (body) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname === "/x/v3/fav/folder/info") return json({ code: -403, message: "访问权限不足" });
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  const baseUrl = await startTestServer({ neteaseClient: {}, fetchImpl });
+
+  const imported = await getJson(`${baseUrl}/api/bili/playlist/91`);
+  assert.equal(imported.response.status, 403);
+  assert.equal(imported.body.error, "bili_playlist_private");
+  assert.match(imported.body.message, /账号同步/);
 });
 
 test("home recommendation returns summaries without detail fan-out", async () => {

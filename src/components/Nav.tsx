@@ -6,18 +6,14 @@ export function NavButton({ active, icon, label, onClick }: { active: boolean; i
   return <button className={`nav-button ${active ? "active" : ""}`} onClick={onClick}>{icon}<span>{label}</span></button>;
 }
 
-export function MobileTopNav({ tab, setTab }: { tab: Tab; setTab: (tab: Tab) => void }) {
+// 移动端主导航：底部 tab bar（图标在上、文字在下），与市面上的音乐 App 一致。
+// 迷你播放器叠在它上方，两者共同占据底部一条固定区域。
+export function MobileTabBar({ tab, setTab }: { tab: Tab; setTab: (tab: Tab) => void }) {
   return (
-    <header className="mobile-top-nav">
-      <button className="mobile-brand" onClick={() => setTab("home")} aria-label="打开首页">
-        <img src="/assets/icon.png" alt="" />
-        <span>既见</span>
-      </button>
-      <nav aria-label="主导航">
-        <NavButton active={tab === "home"} icon={<Home />} label="首页" onClick={() => setTab("home")} />
-        <NavButton active={tab === "search"} icon={<Search />} label="搜索" onClick={() => setTab("search")} />
-        <NavButton active={tab === "mine"} icon={<Library />} label="我的" onClick={() => setTab("mine")} />
-      </nav>
-    </header>
+    <nav className="mobile-tab-bar" aria-label="主导航">
+      <NavButton active={tab === "home"} icon={<Home />} label="首页" onClick={() => setTab("home")} />
+      <NavButton active={tab === "search"} icon={<Search />} label="搜索" onClick={() => setTab("search")} />
+      <NavButton active={tab === "mine"} icon={<Library />} label="我的" onClick={() => setTab("mine")} />
+    </nav>
   );
 }

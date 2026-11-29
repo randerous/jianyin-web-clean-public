@@ -119,33 +119,37 @@ test("mobile playback controls do not push page content down", async ({ page }) 
   expect(miniPlayer.progressPosition).toBe("absolute");
 });
 
-test("mobile navigation stays at the top and playback is the only bottom bar", async ({ page }) => {
+test("mobile tab bar sits at the bottom with the mini player stacked above it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await playFirstHomeSong(page);
   await expectAudioPlaying(page);
 
-  const topNavigation = page.locator(".mobile-top-nav");
+  const tabBar = page.locator(".mobile-tab-bar");
   const player = page.locator(".now-playing");
-  await expect(topNavigation).toBeVisible();
+  await expect(tabBar).toBeVisible();
   await expect(player).toBeVisible();
   await expect(page.locator(".mobile-nav")).toHaveCount(0);
 
   const layout = await page.evaluate(() => {
-    const navigationRect = document.querySelector(".mobile-top-nav")!.getBoundingClientRect();
+    const tabBarRect = document.querySelector(".mobile-tab-bar")!.getBoundingClientRect();
     const playerRect = document.querySelector(".now-playing")!.getBoundingClientRect();
     return {
-      navigationTop: navigationRect.top,
+      tabBarTop: tabBarRect.top,
+      tabBarBottom: tabBarRect.bottom,
+      playerTop: playerRect.top,
       playerBottom: playerRect.bottom,
       viewportHeight: window.innerHeight
     };
   });
 
-  expect(layout.navigationTop).toBeLessThan(24);
-  expect(layout.playerBottom).toBeGreaterThan(layout.viewportHeight - 24);
+  // 主流音乐 App：底部 tab bar 贴屏幕底，迷你播放器叠在它上方。
+  expect(layout.tabBarBottom).toBeGreaterThan(layout.viewportHeight - 24);
+  expect(layout.playerBottom).toBeLessThanOrEqual(layout.tabBarTop + 1);
+  expect(layout.playerTop).toBeGreaterThan(layout.viewportHeight / 2);
 
-  await topNavigation.getByRole("button", { name: "搜索" }).click();
+  await tabBar.getByRole("button", { name: "搜索" }).click();
   await expect(page.getByRole("heading", { name: "搜索" })).toBeVisible();
-  await topNavigation.getByRole("button", { name: "我的" }).click();
+  await tabBar.getByRole("button", { name: "我的" }).click();
   await expect(page.getByRole("heading", { name: "我的音乐" })).toBeVisible();
 });
 

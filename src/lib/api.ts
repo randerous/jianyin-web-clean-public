@@ -396,35 +396,72 @@ export async function resolveFlacSong(song: Song, options: { refresh?: boolean; 
 
 export function extractNeteasePlaylistId(value: string) {
   const trimmed = value.trim();
-  return trimmed.match(/[?&]id=(\d+)/)?.[1] ?? trimmed.match(/^\d+$/)?.[0] ?? "";
+  if (!trimmed) return "";
+  // 歌单 ID / music.163.com 链接 / 分享文案 / 163cn.tv 短链（短链交给服务端跟随跳转）。
+  return trimmed.match(/[?&]id=(\d+)/)?.[1]
+    ?? trimmed.match(/\/playlist\/(\d+)/)?.[1]
+    ?? trimmed.match(/^\d+$/)?.[0]
+    ?? "";
 }
 
-export async function importNeteasePlaylist(raw: string, quality: PlayQuality = "exhigh") {
-  const id = extractNeteasePlaylistId(raw);
-  if (!id) throw new Error("请输入网易云歌单 ID 或分享链接");
-  const key = `${id}:${quality}`;
+export function looksLikeNeteaseShare(value: string) {
+  return /163cn\.tv\//i.test(value) || /music\.163\.com\//i.test(value) || /^\d+$/.test(value.trim());
+}
+
+export function extractBiliFavMediaId(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  return trimmed.match(/media_id[=:](\d+)/)?.[1] ?? trimmed.match(/bili[:：]\s*(\d+)/)?.[1] ?? "";
+}
+
+export function looksLikeBiliFavShare(value: string) {
+  return /bilibili\.com|b23\.tv|bili[:：]/i.test(value) || /media_id[=:]/i.test(value);
+}
+
+async function importPlaylistFrom(provider: "netease" | "bili", raw: string, quality: PlayQuality = "exhigh") {
+  const trimmed = raw.trim();
+  // 纯 ID 或能从链接里提取出 ID 时走路径段；只有短链和没有 ID 的分享文案才整段交给服务端解析。
+  const directId = provider === "netease" ? extractNeteasePlaylistId(trimmed) : extractBiliFavMediaId(trimmed);
+  const numericSegment = directId || "~";
+  const share = directId ? "" : `?share=${encodeURIComponent(trimmed.slice(0, 2_000))}`;
+  const query = directId && provider === "netease" ? `?quality=${encodeURIComponent(quality)}` : share;
+  const path = `/api/${provider}/playlist/${numericSegment}${query}`;
+  const key = `${provider}:${trimmed}:${quality}`;
   const cached = playlistImportCache.get(key);
   if (cached && Date.now() - cached.at < PLAYLIST_IMPORT_CACHE_TTL_MS) return cached.playlist;
   const inFlight = playlistImportInFlight.get(key);
   if (inFlight) return inFlight;
-  const promise = fetchJson<{ playlist?: RemotePlaylist }>(`/api/netease/playlist/${encodeURIComponent(id)}?quality=${encodeURIComponent(quality)}`)
+  const promise = fetchJson<{ playlist?: RemotePlaylist }>(path)
     .then((data) => {
       if (!data.playlist) throw new Error("没有找到这个歌单");
-      const playlist = {
-        id: asString(data.playlist.id),
-        name: asString(data.playlist.name, "网易云歌单"),
-        cover: httpsCoverUrl(asString(data.playlist.cover, asString(data.playlist.coverPic, data.playlist.songs?.[0]?.cover || ""))) || cover(9),
-        songs: (data.playlist.songs ?? []).map((song, index) => normalizeRemoteSong(song, index)).filter((song): song is Song => Boolean(song)),
-        source: "netease",
-        trackCount: typeof data.playlist.trackCount === "number" ? data.playlist.trackCount : data.playlist.songs?.length ?? 0,
-        creatorNickname: asString(data.playlist.creatorNickname)
-      } satisfies Playlist;
-      playlistImportCache.set(key, { playlist, at: Date.now() });
-      return playlist;
+      const normalized = normalizeRemotePlaylist(data.playlist);
+      if (!normalized) throw new Error("没有找到这个歌单");
+      playlistImportCache.set(key, { playlist: normalized, at: Date.now() });
+      return normalized;
     })
     .finally(() => playlistImportInFlight.delete(key));
   playlistImportInFlight.set(key, promise);
   return promise;
+}
+
+export async function importNeteasePlaylist(raw: string, quality: PlayQuality = "exhigh") {
+  if (!raw.trim()) throw new Error("请输入网易云歌单 ID 或分享链接");
+  return importPlaylistFrom("netease", raw, quality);
+}
+
+export async function importBiliPlaylist(raw: string) {
+  if (!raw.trim()) throw new Error("请输入 Bilibili 收藏夹链接或 media_id");
+  return importPlaylistFrom("bili", raw);
+}
+
+// 自动识别输入属于哪个源：只有数字且带 ?id= 或 /playlist/ 才是网易云，
+// bilibili.com / b23.tv / media_id / bili:123 走 B站收藏夹。
+export async function importPlaylistFromAnySource(raw: string, quality: PlayQuality = "exhigh") {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new Error("粘贴歌单链接、歌单 ID 或 media_id");
+  if (looksLikeBiliFavShare(trimmed) && !/music\.163\.com/i.test(trimmed)) return importBiliPlaylist(trimmed);
+  if (looksLikeNeteaseShare(trimmed)) return importNeteasePlaylist(trimmed, quality);
+  throw new Error("无法识别这个输入：支持网易云歌单 ID/分享链接，以及 Bilibili 收藏夹链接或 media_id");
 }
 function normalizeRemotePlaylist(playlist: RemotePlaylist, index = 0): Playlist | null {
   const id = asString(playlist.id);

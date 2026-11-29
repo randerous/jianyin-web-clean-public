@@ -260,7 +260,7 @@ test("mine page shows recent, downloads, favorites, actions, and playlists", asy
   await expect(page.getByRole("button", { name: /Mine Download Song/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Mine Favorite Song/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Mine Basic Playlist 1 首歌曲/ })).toBeVisible();
-  for (const name of ["创建歌单", "导入本地音乐", "导入网易云歌单", "账号同步", "备份数据", "恢复备份", "设置"]) {
+  for (const name of ["创建歌单", "导入本地音乐", "导入歌单", "账号同步", "备份数据", "恢复备份", "设置"]) {
     await expect(page.getByRole("button", { name }).first()).toBeVisible();
   }
 });
@@ -275,7 +275,7 @@ test("mine playlist rows keep responsive text space across mobile and tablet wid
       const copy = content.querySelector("span") as HTMLElement;
       const count = copy.querySelector("small") as HTMLElement;
       const remove = row.querySelector("button:last-child") as HTMLElement;
-      const topNavigation = document.querySelector(".mobile-top-nav") as HTMLElement;
+      const tabBar = document.querySelector(".mobile-tab-bar") as HTMLElement;
       const topbar = document.querySelector(".topbar") as HTMLElement;
       const actionGrid = document.querySelector(".action-grid") as HTMLElement;
       const rowRect = row.getBoundingClientRect();
@@ -296,10 +296,11 @@ test("mine playlist rows keep responsive text space across mobile and tablet wid
         countHeight: count.getBoundingClientRect().height,
         countLineHeight: Number.isFinite(parseFloat(countStyle.lineHeight)) ? parseFloat(countStyle.lineHeight) : parseFloat(countStyle.fontSize) * 1.5,
         countWhiteSpace: countStyle.whiteSpace,
-        navigationLeft: topNavigation.getBoundingClientRect().left,
-        navigationRight: topNavigation.getBoundingClientRect().right,
-        navigationBottom: topNavigation.getBoundingClientRect().bottom,
+        navigationLeft: tabBar.getBoundingClientRect().left,
+        navigationRight: tabBar.getBoundingClientRect().right,
+        navigationTop: tabBar.getBoundingClientRect().top,
         topbarTop: topbar.getBoundingClientRect().top,
+        topbarBottom: topbar.getBoundingClientRect().bottom,
         actionGridLeft: actionGridRect.left,
         actionGridRight: actionGridRect.right,
         documentScrollWidth: document.documentElement.scrollWidth,
@@ -314,7 +315,10 @@ test("mine playlist rows keep responsive text space across mobile and tablet wid
     expect(metrics.rowScrollWidth).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
     expect(metrics.navigationLeft).toBeGreaterThanOrEqual(0);
     expect(metrics.navigationRight).toBeLessThanOrEqual(metrics.viewportWidth);
-    expect(metrics.topbarTop).toBeGreaterThanOrEqual(metrics.navigationBottom - 1);
+    // 底部 tab bar：页面内容必须完全落在它上方，且 tab bar 不贴到屏幕顶部。
+    expect(metrics.topbarTop).toBeGreaterThanOrEqual(0);
+    expect(metrics.topbarBottom).toBeLessThanOrEqual(metrics.navigationTop + 1);
+    expect(metrics.navigationTop).toBeGreaterThan(844 / 2);
     expect(metrics.rowLeft).toBeGreaterThanOrEqual(0);
     expect(metrics.rowRight).toBeLessThanOrEqual(metrics.viewportWidth);
     expect(metrics.actionGridLeft).toBeGreaterThanOrEqual(0);
@@ -547,8 +551,8 @@ test("imports mocked netease playlist", async ({ page }) => {
   });
 
   await page.getByRole("navigation").getByRole("button", { name: "我的" }).click();
-  await page.getByRole("button", { name: "导入网易云歌单" }).click();
-  const dialog = page.getByRole("dialog", { name: "导入网易云歌单" });
+  await page.getByRole("button", { name: "导入歌单" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入歌单" });
   await dialog.getByPlaceholder("歌单 ID 或分享链接").fill("https://music.163.com/#/playlist?id=3778678");
   await dialog.getByRole("button", { name: "导入" }).click();
   const playlist = page.getByRole("dialog", { name: "Mock Playlist" });
@@ -573,14 +577,64 @@ test("failed netease playlist import shows error and does not add playlist", asy
 
   await page.getByRole("navigation").getByRole("button", { name: "我的" }).click();
   const playlistCount = await page.locator(".playlist-row").count();
-  await page.getByRole("button", { name: "导入网易云歌单" }).click();
-  const dialog = page.getByRole("dialog", { name: "导入网易云歌单" });
+  await page.getByRole("button", { name: "导入歌单" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入歌单" });
   await dialog.getByPlaceholder("歌单 ID 或分享链接").fill("3778678");
   await dialog.getByRole("button", { name: "导入" }).click();
 
   await expect(dialog).toContainText("这个公开歌单没有可完整播放歌曲");
   await expect(page.locator(".playlist-row")).toHaveCount(playlistCount);
-  await expect(page.getByRole("dialog", { name: "导入网易云歌单" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "导入歌单" })).toBeVisible();
+});
+
+test("one-click import accepts bilibili favorite folder link", async ({ page }) => {
+  await page.route(/\/api\/bili\/playlist\/.*/, async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        playlist: {
+          id: "bili_playlist_3497634532",
+          name: "Bili 公开收藏夹",
+          cover: "/assets/icon.png",
+          source: "bili",
+          creatorNickname: "UP主",
+          trackCount: 2,
+          songs: [{
+            id: "bili_BV1import_28124450003",
+            name: "Bili 导入曲",
+            artist: "UP主",
+            pic: "/assets/icon.png",
+            url: "/assets/full-song-65s.wav",
+            durationMs: 65000,
+            verifiedPlayable: true,
+            bvid: "BV1import",
+            cid: 28124450003,
+            source: "bili"
+          }]
+        }
+      })
+    });
+  });
+  await page.getByRole("navigation").getByRole("button", { name: "我的" }).click();
+  await page.getByRole("button", { name: "导入歌单" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入歌单" });
+  await dialog.getByPlaceholder("歌单 ID 或分享链接").fill("https://space.bilibili.com/123/favlist?fid=3497634532&ftype=create");
+  await dialog.getByRole("button", { name: "导入" }).click();
+  const detail = page.getByRole("dialog", { name: "Bili 公开收藏夹" });
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText("Bili 导入曲");
+  await detail.getByRole("button", { name: "返回" }).click();
+  await expect(page.getByRole("button", { name: "Bili 公开收藏夹 2 首歌曲" })).toBeVisible();
+});
+
+test("one-click import reports unrecognized input inline", async ({ page }) => {
+  await page.getByRole("navigation").getByRole("button", { name: "我的" }).click();
+  await page.getByRole("button", { name: "导入歌单" }).click();
+  const dialog = page.getByRole("dialog", { name: "导入歌单" });
+  await dialog.getByPlaceholder("歌单 ID 或分享链接").fill("这不是任何歌单链接");
+  await dialog.getByRole("button", { name: "导入" }).click();
+  await expect(dialog).toContainText("无法识别这个输入");
+  await expect(page.getByRole("dialog", { name: "导入歌单" })).toBeVisible();
 });
 
 test("download manager deletes cached songs", async ({ page }) => {

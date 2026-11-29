@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { ChangeEvent, FormEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Modal from "./components/Modal";
-import { NavButton, MobileTopNav } from "./components/Nav";
+import { NavButton, MobileTabBar } from "./components/Nav";
 import { FloatingLyric, NowPlaying } from "./components/NowPlayingBar";
 import { downloadCacheKey, isDownloadCachedSong } from "./lib/download-key";
 import { HomeScreen } from "./screens/HomeScreen";
@@ -46,6 +46,7 @@ import {
   getBiliAccountStatus,
   getNeteaseAccountStatus,
   importNeteasePlaylist,
+  importPlaylistFromAnySource,
   loginBiliCookie,
   loginNeteaseCookie,
   logoutBiliCookie,
@@ -364,10 +365,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState("");
-  const [neteaseOpen, setNeteaseOpen] = useState(false);
-  const [neteaseInput, setNeteaseInput] = useState("");
-  const [neteaseError, setNeteaseError] = useState("");
-  const [neteaseBusy, setNeteaseBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importInput, setImportInput] = useState("");
+  const [importError, setImportError] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const [importPreview, setImportPreview] = useState<Playlist | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [neteaseAccount, setNeteaseAccount] = useState<AccountState>({ loggedIn: false });
   const [biliAccount, setBiliAccount] = useState<AccountState>({ loggedIn: false });
@@ -2120,25 +2122,25 @@ export default function App() {
     setSelected(new Set());
   }, [downloadSong]);
 
-  const importNetease = useCallback(async () => {
-    setNeteaseBusy(true);
-    setNeteaseError("");
+  const importPlaylist = useCallback(async () => {
+    setImportBusy(true);
+    setImportError("");
     try {
-      const playlist = await importNeteasePlaylist(neteaseInput, playQuality);
+      const playlist = await importPlaylistFromAnySource(importInput, playQuality);
       setPlaylists((items) => [playlist, ...items.filter((item) => item.id !== playlist.id)]);
+      setImportPreview(playlist);
       setActivePlaylistId(playlist.id);
       setTab("mine");
-      setNeteaseOpen(false);
-      setNeteaseInput("");
+      setImportOpen(false);
+      setImportInput("");
       setProxyOnline(true);
-      setToast(`已导入网易云歌单：${playlist.name}`);
+      setToast(`已导入歌单：${playlist.name}`);
     } catch (error) {
-      setNeteaseError(error instanceof Error ? error.message : "导入失败");
-      setProxyOnline(false);
+      setImportError(error instanceof Error ? error.message : "导入失败");
     } finally {
-      setNeteaseBusy(false);
+      setImportBusy(false);
     }
-  }, [neteaseInput, playQuality]);
+  }, [importInput, playQuality]);
 
   const mergeSyncedPlaylists = useCallback((incoming: Playlist[]) => {
     if (!incoming.length) {
@@ -2233,8 +2235,8 @@ export default function App() {
         setCreateOpen(false);
         return true;
       }
-      if (neteaseOpen) {
-        setNeteaseOpen(false);
+      if (importOpen) {
+        setImportOpen(false);
         return true;
       }
       if (accountOpen) {
@@ -2250,7 +2252,7 @@ export default function App() {
     return () => {
       delete window.JianyinAndroidBack;
     };
-  }, [accountOpen, activePlaylist, activePlaylistSaved, createOpen, floatingLyric, neteaseOpen, playerOpen, settingsOpen, tab]);
+  }, [accountOpen, activePlaylist, activePlaylistSaved, createOpen, floatingLyric, importOpen, playerOpen, settingsOpen, tab]);
 
   // PlaylistDetail 已 memo：以下回调必须保持引用稳定，否则 1000 行详情会随进度更新整树重渲染。
   const closePlaylistDetail = useCallback(() => {
@@ -2338,7 +2340,6 @@ export default function App() {
       </aside>
 
       <main className="workspace">
-        <MobileTopNav tab={tab} setTab={setTab} />
         {tab === "home" && (
           <HomeScreen
             data={homeData}
@@ -2353,6 +2354,8 @@ export default function App() {
               void refreshHome(next);
               return next;
             })}
+            onSearch={() => setTab("search")}
+            onImport={() => setImportOpen(true)}
             proxyOnline={proxyOnline}
           />
         )}
@@ -2425,7 +2428,7 @@ export default function App() {
             }}
             onCreate={() => setCreateOpen(true)}
             onImportLocal={() => fileInputRef.current?.click()}
-            onImportNetease={() => setNeteaseOpen(true)}
+            onImportNetease={() => setImportOpen(true)}
             onAccounts={() => setAccountOpen(true)}
             onBackup={backup}
             onRestore={() => restoreInputRef.current?.click()}
@@ -2442,7 +2445,10 @@ export default function App() {
         )}
       </main>
 
-      <NowPlaying song={currentSong} playing={playing} position={position} duration={duration} onOpen={() => setPlayerOpen(true)} onToggle={togglePlayback} onNext={nextSongFromUserGesture} />
+      <div className="bottom-dock">
+        {currentSong && <NowPlaying song={currentSong} playing={playing} position={position} duration={duration} onOpen={() => setPlayerOpen(true)} onToggle={togglePlayback} onNext={nextSongFromUserGesture} />}
+        <MobileTabBar tab={tab} setTab={setTab} />
+      </div>
 
       {activePlaylist && (
         <PlaylistDetail
@@ -2644,12 +2650,26 @@ export default function App() {
         </Modal>
       )}
 
-      {neteaseOpen && (
-        <Modal title="导入网易云歌单" onClose={() => setNeteaseOpen(false)}>
-          <form className="form-stack" onSubmit={(event: FormEvent) => { event.preventDefault(); void importNetease(); }}>
-            <input autoFocus value={neteaseInput} onChange={(event) => { setNeteaseInput(event.target.value); setNeteaseError(""); }} placeholder="歌单 ID 或分享链接" />
-            {neteaseError && <p className="field-error">{neteaseError}</p>}
-            <button className="primary-button" disabled={neteaseBusy} type="submit"><Cloud /> {neteaseBusy ? "导入中" : "导入"}</button>
+      {importOpen && (
+        <Modal title="导入歌单" onClose={() => setImportOpen(false)}>
+          <form className="form-stack import-form" onSubmit={(event: FormEvent) => { event.preventDefault(); void importPlaylist(); }}>
+            <div className="import-hero">
+              <span className="import-hero-icon" aria-hidden="true"><Cloud /></span>
+              <span>
+                <strong>粘贴链接，一键导入</strong>
+                <small>网易云歌单支持歌单 ID、分享链接、163cn.tv 短链和整段分享文案；Bilibili 支持公开收藏夹链接或 media_id。</small>
+              </span>
+            </div>
+            <input
+              autoFocus
+              value={importInput}
+              onChange={(event) => { setImportInput(event.target.value); setImportError(""); }}
+              placeholder="歌单 ID 或分享链接"
+            />
+            {importError && <p className="field-error">{importError}</p>}
+            {importPreview && !importError && <p className="import-preview">已导入：{importPreview.name}（{importPreview.songs.length} 首可播放）</p>}
+            <button className="primary-button" disabled={importBusy || !importInput.trim()} type="submit"><Cloud /> {importBusy ? "导入中" : "导入"}</button>
+            <p className="import-tips">示例：3778678 · https://music.163.com/#/playlist?id=3778678 · https://163cn.tv/xxxx · https://api.bilibili.com/x/v3/fav/folder/info?media_id=3497634532</p>
           </form>
         </Modal>
       )}
