@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.47 - 2026-11-30
+
+- Bilibili 收藏夹分页修复（`server.mjs`）：
+  - 上游 `fav/resource/list` 的 `ps` 上限是 40，传 60 会整页返回 `-400 请求错误`。
+    一键导入公开收藏夹与「账号同步」拉收藏夹都会因此 502，线上实测
+    `GET /api/bili/playlist/3497634532` 从 `bili_playlist_failed` 变成 200、13 首可播。
+  - 新增 `BILI_FAV_PAGE_SIZE = 40`，`getBiliFavItems` 默认页大小与两处调用点
+    （`importPublicBiliPlaylist`、账号同步）统一改用该常量。
+  - 末页判定改为「不满一页 / `media_count` 已收齐 / `has_more === false`」三者任一收口。
+  - 测试：`tests/server.test.mjs` 断言 `ps <= 40`，账号同步用例的 mock 按 `ps` 分页。
+  - 线上对照：`GET /api/netease/playlist/3778678` 返回「热歌榜 / 200 首 / 网易云音乐」，
+    `?share=` 分享文案同样 200；`GET /api/bili/playlist/3497634532` 返回
+    「春晚一起UP / 13 首 / 哔哩哔哩弹幕网」。
+
 ## 1.0.46 - 2026-11-30
 
 - 一键导入歌单（`src/App.tsx`、`src/lib/api.ts`、`server.mjs`）：

@@ -277,7 +277,7 @@ test("update endpoint exposes only the fixed GitHub release metadata", async () 
     releaseCalls += 1;
     if (url === "https://api.github.com/repos/randerous/jianyin-web-clean-public/releases?per_page=100") {
       return new Response(JSON.stringify([
-        { tag_name: "v1.0.47", published_at: "2026-07-21T00:00:00Z", body: "Latest release" },
+        { tag_name: "v1.0.48", published_at: "2026-07-21T00:00:00Z", body: "Latest release" },
         { tag_name: "v1.0.32", published_at: "2026-07-20T00:00:00Z", body: "Current release" },
         { tag_name: "v1.0.29", published_at: "2026-07-18T00:00:00Z", body: "Older release" },
         { tag_name: "v1.0.28", published_at: "2026-07-17T00:00:00Z", body: "Older release" },
@@ -287,20 +287,20 @@ test("update endpoint exposes only the fixed GitHub release metadata", async () 
     }
     assert.equal(url, "https://api.github.com/repos/randerous/jianyin-web-clean-public/releases/latest");
     return new Response(JSON.stringify({
-      tag_name: "v1.0.47",
-      html_url: "https://github.com/randerous/jianyin-web-clean-public/releases/tag/v1.0.47",
+      tag_name: "v1.0.48",
+      html_url: "https://github.com/randerous/jianyin-web-clean-public/releases/tag/v1.0.48",
       published_at: "2026-07-21T00:00:00Z",
       body: "Latest release",
       assets: [
         {
           name: "app-release.apk",
-          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.47/app-release.apk",
+          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.48/app-release.apk",
           digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
           size: 123
         },
         {
           name: "jianyin-windows-launcher.exe",
-          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.47/jianyin-windows-launcher.exe",
+          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.48/jianyin-windows-launcher.exe",
           digest: "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
           size: 456
         },
@@ -317,16 +317,16 @@ test("update endpoint exposes only the fixed GitHub release metadata", async () 
   const first = await getJson(`${baseUrl}/api/update/latest`);
   const second = await getJson(`${baseUrl}/api/update/latest`);
   assert.equal(first.response.status, 200);
-  assert.equal(first.body.currentVersion, "1.0.46");
-  assert.equal(first.body.latestVersion, "1.0.47");
+  assert.equal(first.body.currentVersion, "1.0.47");
+  assert.equal(first.body.latestVersion, "1.0.48");
   assert.equal(first.body.available, true);
-  assert.deepEqual(first.body.releaseNotes.map((note) => note.tag), ["v1.0.47"]);
+  assert.deepEqual(first.body.releaseNotes.map((note) => note.tag), ["v1.0.48"]);
   assert.deepEqual(first.body.releaseNotes.map((note) => note.notes), ["Latest release"]);
   assert.equal(first.body.canApply, false);
   assert.equal(first.body.assets.apk.sha256, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
   assert.equal(first.body.assets.apk.size, 123);
   assert.equal(first.body.assets.windowsLauncher.sha256, "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789");
-  assert.equal(second.body.tag, "v1.0.47");
+  assert.equal(second.body.tag, "v1.0.48");
   assert.equal(releaseCalls, 2);
 });
 
@@ -348,12 +348,12 @@ test("packaged Windows server advertises update apply without a git checkout", a
   const fetchImpl = async (url) => {
     if (url.endsWith("/releases/latest")) {
       return new Response(JSON.stringify({
-        tag_name: "v1.0.47",
+        tag_name: "v1.0.48",
         published_at: "2026-07-21T00:00:00Z",
         body: "Windows launcher update",
         assets: [{
           name: "jianyin-windows-launcher.exe",
-          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.47/jianyin-windows-launcher.exe",
+          browser_download_url: "https://github.com/randerous/jianyin-web-clean-public/releases/download/v1.0.48/jianyin-windows-launcher.exe",
           digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
           size: 123
         }]
@@ -1847,7 +1847,7 @@ test("public bili favorite folder imports without cookie", async () => {
   const json = (body) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   const fetchImpl = async (url, init) => {
     const parsed = new URL(url);
-    requests.push({ path: parsed.pathname, cookie: init?.headers?.Cookie ?? "" });
+    requests.push({ path: parsed.pathname, cookie: init?.headers?.Cookie ?? "", ps: parsed.searchParams.get("ps") });
     if (parsed.pathname === "/x/v3/fav/folder/info") {
       return json({ code: 0, data: { id: Number(parsed.searchParams.get("media_id")), title: "公开收藏夹", cover: "/fav.jpg", coverPic: "/fav.jpg", media_count: 3, upper: { name: "UP主" } } });
     }
@@ -1879,6 +1879,8 @@ test("public bili favorite folder imports without cookie", async () => {
   assert.deepEqual(imported.body.playlist.songs.map((item) => item.cid), [28124450003, 0]);
   assert.equal(imported.body.playlist.trackCount, 2);
   assert.ok(requests.every((entry) => entry.cookie === ""));
+  // 上游 fav/resource/list 的 ps 上限是 40，超过就整页 -400（线上导入曾因此 502）。
+  assert.ok(requests.filter((entry) => entry.path === "/x/v3/fav/resource/list").every((entry) => Number(entry.ps) <= 40));
 
   const invalid = await getJson(`${baseUrl}/api/bili/playlist/${encodeURIComponent("~")}?share=${encodeURIComponent("这是一段没有收藏夹的分享")}`);
   assert.equal(invalid.response.status, 400);
@@ -2282,16 +2284,18 @@ test("bili account sync fetches every favorite folder and every media page", asy
     if (parsed.pathname === "/x/v3/fav/resource/list") {
       const folderId = Number(parsed.searchParams.get("media_id"));
       const page = Number(parsed.searchParams.get("pn"));
-      mediaRequests.push({ folderId, page });
+      const pageSize = Number(parsed.searchParams.get("ps"));
+      mediaRequests.push({ folderId, page, pageSize });
       const all = folderId === 1
         ? Array.from({ length: 61 }, (_, index) => fullMedia(folderId, index + 1))
         : [fullMedia(folderId, 1)];
-      const start = (page - 1) * 60;
+      const start = (page - 1) * pageSize;
       return json({
         code: 0,
         data: {
           info: { media_count: all.length },
-          medias: all.slice(start, start + 60)
+          medias: all.slice(start, start + pageSize),
+          has_more: start + pageSize < all.length
         }
       });
     }
@@ -2311,6 +2315,7 @@ test("bili account sync fetches every favorite folder and every media page", asy
   assert.equal(synced.body.playlists.length, 9);
   assert.equal(synced.body.playlists[0].songs.length, 61);
   assert.equal(synced.body.playlists[0].trackCount, 61);
+  assert.ok(mediaRequests.every((request) => request.pageSize <= 40));
   assert.deepEqual(mediaRequests.filter((request) => request.folderId === 1).map((request) => request.page), [1, 2]);
   assert.equal(folderRequests.length, 1);
 });

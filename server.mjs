@@ -155,6 +155,9 @@ const BILI_VIEW_URL = "https://api.bilibili.com/x/web-interface/view";
 const BILI_FAV_FOLDER_URL = "https://api.bilibili.com/x/v3/fav/folder/created/list-all";
 const BILI_FAV_INFO_URL = "https://api.bilibili.com/x/v3/fav/folder/info";
 const BILI_FAV_RESOURCE_URL = "https://api.bilibili.com/x/v3/fav/resource/list";
+// 收藏夹列表接口的 ps 上限是 40：ps=41 起上游直接返回 -400「请求错误」，
+// 所以 60 不是「一页更多」而是整页失败（导入与账号同步都会 502）。
+const BILI_FAV_PAGE_SIZE = 40;
 const BILI_UPSTREAM_TIMEOUT_MS = 8_000;
 const BILI_PAGE_EXPAND_LIMIT = 12;
 const FLAC_BASE_URL = "https://flac.music.hi.cn";
@@ -1896,7 +1899,7 @@ function playableRejectReason(data) {
 	  if (infoBody.code !== 0) throw new Error(infoBody.message || "Bili 收藏夹不可用");
 	  const info = infoBody.data ?? {};
 	  const items = await withTimeout(
-	    getBiliFavItems(mediaId, 60, biliAccountCookie),
+	    getBiliFavItems(mediaId, BILI_FAV_PAGE_SIZE, biliAccountCookie),
 	    Math.max(BILI_UPSTREAM_TIMEOUT_MS * 4, 30_000),
 	    "bili favorite items"
 	  );
@@ -1913,7 +1916,7 @@ function playableRejectReason(data) {
 	  };
 	}
 
-	async function getBiliFavItems(mediaId, pageSize = 60, cookie = biliAccountCookie) {
+	async function getBiliFavItems(mediaId, pageSize = BILI_FAV_PAGE_SIZE, cookie = biliAccountCookie) {
 	  const items = [];
 	  let page = 1;
 	  let expectedCount = 0;
@@ -1930,7 +1933,9 @@ function playableRejectReason(data) {
 	    const reportedCount = Number(body.data?.info?.media_count ?? body.data?.media_count ?? 0);
 	    if (Number.isFinite(reportedCount) && reportedCount > 0) expectedCount = Math.max(expectedCount, reportedCount);
 	    items.push(...medias);
-	    if (!medias.length || medias.length < pageSize || (expectedCount > 0 && items.length >= expectedCount)) return items;
+	    // 末页判定同时看「不满一页」「media_count 已收齐」「has_more=false」三者，
+	    // 因为上游既不总是回 has_more，也见过只按长度判断时会多翻一页的形态。
+	    if (!medias.length || medias.length < pageSize || (expectedCount > 0 && items.length >= expectedCount) || body.data?.has_more === false) return items;
 	    if (page >= 200) throw new Error("Bili 收藏夹分页异常，已拒绝返回不完整结果");
 	    page += 1;
 	  }
@@ -2697,7 +2702,7 @@ app.get("/api/netease/playlist/:id", async (req, res) => {
 	    const folders = Array.isArray(body.data?.list) ? body.data.list : [];
 	    const playlists = [];
 	    for (const folder of folders) {
-	      const items = await getBiliFavItems(folder.id, 60);
+	      const items = await getBiliFavItems(folder.id);
 	      const songs = items.map(mapBiliResourceItem).filter(Boolean);
 	      if (!songs.length) continue;
 	      playlists.push({
