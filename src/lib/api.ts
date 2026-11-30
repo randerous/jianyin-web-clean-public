@@ -68,7 +68,13 @@ function normalizeRemoteUrl(value: unknown) {
 // Android WebView 以 https 加载页面且禁用混合内容，http 图会被整体拦截。
 // 服务端已转换；这里对本地持久化的旧数据做同样兜底。
 export function httpsCoverUrl(value: string) {
-  return /^http:\/\/[^/]*music\.126\.net\//i.test(value) ? `https://${value.slice("http://".length)}` : value;
+  if (!value) return value;
+  if (value.startsWith("/api/image?")) return value;
+  // 网易云封面在混合内容下会被浏览器拦掉，B 站图床则会在 Referer 非 bilibili 域名时直接 403：
+  // 前者升到 https，后者改走本地同源代理，避免列表里出现一片裂图。
+  if (/^http:\/\/[^/]*music\.126\.net\//i.test(value)) return `https://${value.slice("http://".length)}`;
+  if (/^https?:\/\/[^/]*hdslb\.com\//i.test(value)) return `/api/image?url=${encodeURIComponent(value)}`;
+  return value;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {

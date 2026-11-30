@@ -1878,8 +1878,11 @@ function playableRejectReason(data) {
 	  );
 	  if (body.code !== 0) throw new Error(body.message || "Bili 收藏夹不可用");
 	  const folders = Array.isArray(body.data?.list) ? body.data.list : [];
-	  const matched = folders.find((folder) => String(folder?.fid ?? "") === refs.fid);
-	  return matched ? String(matched.id ?? "") : "";
+	  // 分享链接里也可能直接是 media_id 而不是 8 位的短 fid（两种都在真实分享里出现过），
+	  // 所以先按 fid 匹配，再按 id 匹配，最后把原值当 media_id 交给 info 接口去校验。
+	  const matched = folders.find((folder) => String(folder?.fid ?? "") === refs.fid)
+	    ?? folders.find((folder) => String(folder?.id ?? "") === refs.fid);
+	  return matched ? String(matched.id ?? "") : refs.fid;
 	}
 
 	async function importPublicBiliPlaylist(mediaId) {
@@ -2488,6 +2491,46 @@ app.get("/api/netease/playlist/:id", async (req, res) => {
 	    res.json({ songs, filtered: Math.max(0, rawCount - songs.length), page, limit, total, hasMore, cached });
 	  } catch (error) {
 	    res.status(502).json({ error: "flac_search_failed", message: errorMessage(error) });
+	  }
+	});
+
+	// B 站图床（*.hdslb.com）会对 Referer 不是 bilibili 域名的请求直接 403，
+	// 前端把封面改成同源代理，这里补上白名单与 Referer，避免列表里整片裂图。
+	app.get("/api/image", async (req, res) => {
+	  const url = cleanText(String(req.query.url ?? ""));
+	  let parsed;
+	  try {
+	    parsed = new URL(url);
+	  } catch {
+	    res.status(400).json({ error: "invalid_image_url", message: "invalid image url" });
+	    return;
+	  }
+	  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+	    res.status(400).json({ error: "invalid_image_url", message: "invalid image url" });
+	    return;
+	  }
+	  if (!/^[a-z0-9-]+(\.hdslb\.com)$/i.test(parsed.hostname)) {
+	    res.status(403).json({ error: "image_host_not_allowed", message: "image host not allowed" });
+	    return;
+	  }
+	  try {
+	    const upstream = await withTimeout(
+	      fetchImpl(parsed.toString(), { headers: apiHeaders(biliAccountCookie), redirect: "follow" }),
+	      BILI_UPSTREAM_TIMEOUT_MS,
+	      "bili image"
+		);
+	    if (!upstream.ok || !upstream.body) {
+	      res.status(502).json({ error: "image_upstream_failed", message: `upstream status ${upstream.status}` });
+	      return;
+	    }
+	    res.status(200);
+	    res.setHeader("Content-Type", upstream.headers.get("content-type") || "image/jpeg");
+	    const length = upstream.headers.get("content-length");
+	    if (length) res.setHeader("Content-Length", length);
+	    res.setHeader("Cache-Control", "public, max-age=86400");
+	    pipeUpstreamBody(upstream, res, "image_upstream_failed");
+	  } catch (error) {
+	    res.status(502).json({ error: "image_upstream_failed", message: errorMessage(error) });
 	  }
 	});
 

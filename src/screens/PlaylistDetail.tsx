@@ -43,7 +43,7 @@ function PlaylistDetailImpl({ playlist, saved, favoriteKeys, selected, onClose, 
         <header className="detail-head">
           <button className="plain-button" onClick={onClose}>返回</button>
           <img src={httpsCoverUrl(playlist.cover) || "/assets/icon.png"} alt="" />
-          <div><h2>{playlist.name}</h2><p>{playlistDisplayCount(playlist)} 首歌曲 · {playlist.source === "netease" ? "网易云公开歌单" : "本地歌单"}</p></div>
+          <div><h2>{playlist.name}</h2><p>{playlistDisplayCount(playlist)} 首歌曲 · {playlist.source === "netease" ? "网易云公开歌单" : playlist.source === "bili" ? "Bilibili 收藏夹" : "本地歌单"}</p></div>
         </header>
         <form className="search-box compact-search" onSubmit={(event) => event.preventDefault()}>
           <Search />

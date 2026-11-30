@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.48 - 2026-11-30
+
+- Bilibili 收藏夹链接解析（`server.mjs`）：
+  - 真实分享链接有两种 `fid`：8 位短 fid（`space.bilibili.com/8047632/favlist?fid=34976345`）
+    和直接给 `media_id`（`fid=3497634532`）。原来只按短 fid 匹配
+    `fav/folder/created/list-all`，后一种会 400 `invalid_bili_playlist`。
+    现在依次按 `fid`、`id` 匹配，都不中时把原值当 `media_id` 交给 `fav/folder/info` 校验。
+  - 服务端新增 `GET /api/image`：B 站图床（`*.hdslb.com`）对 Referer 非 bilibili 域名的请求
+    返回 403，前端把 B 站封面改成同源代理。只放行 `*.hdslb.com`（其余主机 403，
+    非法 URL 400），带 `Referer: https://www.bilibili.com`，并把响应缓存一天。
+    `src/lib/api.ts:httpsCoverUrl` 对 `hdslb.com` 返回 `/api/image?url=…`，网易云 `music.126.net`
+    仍升级到 https，本地相对路径原样返回。
+- 歌单详情来源标注（`screens/PlaylistDetail.tsx`）：`source === "bili"` 显示「Bilibili 收藏夹」，
+  不再一律写成「本地歌单」。
+- 导入弹层（`src/App.tsx`）：每次打开清空上次报错（`openImport`），输入内容保留以便就地改链接重试；
+  移除永远看不到的「已导入：…」预览行及其 state 与样式。
+- 测试：新增 `server.test.mjs` 2 条（短 fid / media_id / 非本 UP 主收藏夹、镜像代理白名单与失败分支）；
+  `library.e2e.ts` 断言来源标注与「重开弹层不残留旧报错」。api 69 tests、e2e 23 tests（library）全绿。
+
 ## 1.0.47 - 2026-11-30
 
 - Bilibili 收藏夹分页修复（`server.mjs`）：

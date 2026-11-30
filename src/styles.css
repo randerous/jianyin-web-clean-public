@@ -5088,12 +5088,6 @@ textarea:focus-visible {
   line-height: 1.45;
 }
 
-.import-preview {
-  margin: 0;
-  color: var(--green);
-  font-size: 12px;
-}
-
 .import-tips {
   margin: 2px 0 0;
   color: color-mix(in srgb, var(--muted) 88%, var(--text));

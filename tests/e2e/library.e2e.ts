@@ -623,6 +623,8 @@ test("one-click import accepts bilibili favorite folder link", async ({ page }) 
   const detail = page.getByRole("dialog", { name: "Bili 公开收藏夹" });
   await expect(detail).toBeVisible();
   await expect(detail).toContainText("Bili 导入曲");
+  // 来源标注要能区分 B 站收藏夹，不能一律写成「本地歌单」
+  await expect(detail.locator(".detail-head")).toContainText("Bilibili 收藏夹");
   await detail.getByRole("button", { name: "返回" }).click();
   await expect(page.getByRole("button", { name: "Bili 公开收藏夹 2 首歌曲" })).toBeVisible();
 });
@@ -635,6 +637,12 @@ test("one-click import reports unrecognized input inline", async ({ page }) => {
   await dialog.getByRole("button", { name: "导入" }).click();
   await expect(dialog).toContainText("无法识别这个输入");
   await expect(page.getByRole("dialog", { name: "导入歌单" })).toBeVisible();
+
+  // 失败后关掉再打开，不应该还挂着上一次的报错
+  await dialog.getByRole("button", { name: "关闭" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "导入歌单" }).click();
+  await expect(dialog).not.toContainText("无法识别这个输入");
 });
 
 test("download manager deletes cached songs", async ({ page }) => {

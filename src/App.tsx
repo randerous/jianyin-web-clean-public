@@ -369,7 +369,6 @@ export default function App() {
   const [importInput, setImportInput] = useState("");
   const [importError, setImportError] = useState("");
   const [importBusy, setImportBusy] = useState(false);
-  const [importPreview, setImportPreview] = useState<Playlist | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [neteaseAccount, setNeteaseAccount] = useState<AccountState>({ loggedIn: false });
   const [biliAccount, setBiliAccount] = useState<AccountState>({ loggedIn: false });
@@ -2122,13 +2121,19 @@ export default function App() {
     setSelected(new Set());
   }, [downloadSong]);
 
+  // 每次打开导入弹层都清掉上一次的报错，避免重开时还挂着旧错误；
+  // 输入框内容保留，用户失败后可以就地修改链接重试。
+  const openImport = useCallback(() => {
+    setImportError("");
+    setImportOpen(true);
+  }, []);
+
   const importPlaylist = useCallback(async () => {
     setImportBusy(true);
     setImportError("");
     try {
       const playlist = await importPlaylistFromAnySource(importInput, playQuality);
       setPlaylists((items) => [playlist, ...items.filter((item) => item.id !== playlist.id)]);
-      setImportPreview(playlist);
       setActivePlaylistId(playlist.id);
       setTab("mine");
       setImportOpen(false);
@@ -2355,7 +2360,7 @@ export default function App() {
               return next;
             })}
             onSearch={() => setTab("search")}
-            onImport={() => setImportOpen(true)}
+            onImport={openImport}
             proxyOnline={proxyOnline}
           />
         )}
@@ -2428,7 +2433,7 @@ export default function App() {
             }}
             onCreate={() => setCreateOpen(true)}
             onImportLocal={() => fileInputRef.current?.click()}
-            onImportNetease={() => setImportOpen(true)}
+            onImportNetease={openImport}
             onAccounts={() => setAccountOpen(true)}
             onBackup={backup}
             onRestore={() => restoreInputRef.current?.click()}
@@ -2667,7 +2672,6 @@ export default function App() {
               placeholder="歌单 ID 或分享链接"
             />
             {importError && <p className="field-error">{importError}</p>}
-            {importPreview && !importError && <p className="import-preview">已导入：{importPreview.name}（{importPreview.songs.length} 首可播放）</p>}
             <button className="primary-button" disabled={importBusy || !importInput.trim()} type="submit"><Cloud /> {importBusy ? "导入中" : "导入"}</button>
             <p className="import-tips">示例：3778678 · https://music.163.com/#/playlist?id=3778678 · https://163cn.tv/xxxx · https://api.bilibili.com/x/v3/fav/folder/info?media_id=3497634532</p>
           </form>
